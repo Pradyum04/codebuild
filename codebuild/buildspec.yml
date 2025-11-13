@@ -1,17 +1,44 @@
 version: 0.2
-phases:
+
+env:
+  variables:
+    AWS_DEFAULT_REGION: ap-south-1
+    ECR_REPO_NAME: hello-world-app
+    ECR_REPO_URI: 665762154976.dkr.ecr.ap-south-1.amazonaws.com/hello-world-app
+
+
+  install:
+    commands:
+      - echo "Installing dependencies..."
+      - yum update -y
+      - yum install -y aws-cli docker unzip curl
+      - echo "Installing Terraform..."
+      - curl -o terraform.zip https://releases.hashicorp.com/terraform/1.9.8/terraform_1.9.8_linux_amd64.zip
+      - unzip terraform.zip
+      - mv terraform /usr/local/bin/
+      - terraform --version
+
   pre_build:
     commands:
+      - aws ecr create-repository --repository-name hello-world-app --region ap-south-1
       - echo Logging in to Amazon ECR...
       - aws ecr get-login-password --region $AWS_DEFAULT_REGION | docker login --username AWS --password-stdin $ECR_REPO_URI
+      - echo "Checking required directories..."
+      - ls -al ./codebuild || { echo "Directory ./codebuild not found!"; exit 1; }
+      - ls -al ./codebuild/app || { echo "Directory ./codebuild/app not found!"; exit 1; }
+      - ls -al ./codebuild/terraform || { echo "Directory ./terraform not found!"; exit 1; }
+
   build:
     commands:
-      - echo Building Docker image...
-      - docker build -t $ECR_REPO_URI:latest ./app
+      - echo "Building Docker image..."
+      - docker build -t $ECR_REPO_URI:latest .
+      - echo "Pushing Docker image to ECR..."
       - docker push $ECR_REPO_URI:latest
+
   post_build:
     commands:
-      - echo Applying Terraform changes...
-      - cd terraform
-      - terraform init
-      - terraform apply -auto-approve
+      - echo "Applying Terraform changes..."
+      - if [ -d "terraform" ]; then cd terraform && terraform init && terraform apply -auto-approve; else echo "Terraform directory not found. Skipping..."; fi
+
+artifacts:
+  files:
